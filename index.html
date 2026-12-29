@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#050817">
+<meta name="description" content="Starline Defense — a fast, original retro formation-shooter arcade game.">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<title>Starline Defense</title>
+<style>
+:root{color-scheme:dark;--cyan:#6ff7ff;--pink:#ff5caa;--gold:#ffe47a}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030611;color:#eafaff;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;touch-action:none}
+body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,#101b3a 0,#050817 52%,#02040b 100%)}
+#shell{width:min(100vw,calc(100vh * .72));height:min(100vh,calc(100vw / .72));max-height:100dvh;display:flex;flex-direction:column;padding:clamp(8px,2vw,18px);gap:8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;letter-spacing:.12em;text-transform:uppercase;font-size:clamp(10px,2.2vw,14px);color:#a9c8e8}
+.brand{font-weight:900;color:var(--cyan);text-shadow:0 0 12px #31d8ff}
+.stats{display:flex;gap:clamp(8px,2vw,22px);font-weight:800}.stats b{color:#fff}
+#stage{position:relative;flex:1;min-height:0;border:1px solid #24436b;border-radius:10px;overflow:hidden;box-shadow:0 0 28px #00bfff19,inset 0 0 35px #00bfff0c;background:#020611}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;background:#030817b8;backdrop-filter:blur(5px);padding:20px;text-align:center}
+.panel{max-width:430px}.eyebrow{color:var(--pink);font-size:11px;letter-spacing:.28em;font-weight:900}
+h1{font-size:clamp(27px,7vw,52px);line-height:.95;margin:12px 0;color:#f4fbff;text-shadow:0 0 20px #2de5ff66}
+.panel p{color:#b5cce3;line-height:1.6;font-size:clamp(11px,2.5vw,14px)}
+button{font:inherit;cursor:pointer;color:#03111b;background:linear-gradient(135deg,#8dffff,#39c9ff);border:0;border-radius:6px;padding:12px 22px;font-weight:1000;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 0 18px #38dfff55}
+button:active{transform:translateY(1px);filter:brightness(.9)}
+.small{font-size:10px!important;color:#7895b8!important}
+#mobileControls{display:none;justify-content:space-between;align-items:center;gap:12px;min-height:66px}
+.pad{display:flex;gap:8px}.control{width:64px;height:54px;border:1px solid #2b7192;background:#0b1b32;color:#c8faff;border-radius:9px;font-size:22px;box-shadow:inset 0 0 18px #1bdcff12}
+#fire{width:82px;border-color:#9c427e;color:#ffc5e6;background:#30132d;font-size:12px}
+footer{text-align:center;color:#607b9c;font-size:10px;letter-spacing:.08em}
+@media (pointer:coarse){#mobileControls{display:flex}#shell{height:min(100dvh,calc(100vw / .72))}}
+@media (max-height:560px){#shell{padding:6px;gap:4px}header{font-size:10px}#mobileControls{min-height:48px}.control{height:42px}}
+</style>
+</head>
+<body>
+<div id="shell">
+<header><div class="brand">✦ STARLINE DEFENSE</div><div class="stats"><span>SCORE <b id="score">000000</b></span><span>BEST <b id="best">000000</b></span><span>♥ <b id="lives">3</b></span></div></header>
+<main id="stage"><canvas id="game" aria-label="Starline Defense arcade game"></canvas>
+<div id="overlay"><div class="panel"><div class="eyebrow">SECTOR 01 // INCOMING</div><h1>STARLINE<br>DEFENSE</h1><p>Hold the line against the Nova Swarm. Break their formations, dodge return fire, and survive each wave.</p><p><b>MOVE</b> ← → or A / D &nbsp; <b>FIRE</b> SPACE<br><b>PAUSE</b> P or ESC</p><button id="start">Launch mission</button><p class="small">Original arcade-style game • No downloads or external assets</p></div></div>
+</main>
+<div id="mobileControls"><div class="pad"><button class="control" data-key="ArrowLeft">◀</button><button class="control" data-key="ArrowRight">▶</button></div><button class="control" id="fire">FIRE</button></div>
+<footer>ARROWS / A-D TO MOVE · SPACE TO FIRE · P TO PAUSE</footer>
+</div>
+<script>
+(()=>{'use strict';
+const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d'),overlay=document.querySelector('#overlay');
+const scoreEl=document.querySelector('#score'),bestEl=document.querySelector('#best'),livesEl=document.querySelector('#lives');
+const W=480,H=640;let dpr=1,scale=1,offsetX=0,offsetY=0;
+function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);scale=Math.min(canvas.width/W,canvas.height/H);offsetX=(canvas.width-W*scale)/2;offsetY=(canvas.height-H*scale)/2}
+new ResizeObserver(resize).observe(canvas);resize();
+const keys=new Set();let state='title',last=0,elapsed=0,score=0,lives=3,wave=1,best=+(localStorage.getItem('starlineBest')||0),player,shots,enemies,enemyShots,particles,powerups,stars,formationDir=1,formationStep=0,fireClock=0,enemyFireClock=0,shake=0,bonusClock=0;
+bestEl.textContent=String(best).padStart(6,'0');
+const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function makeStars(){stars=Array.from({length:95},()=>({x:rand(0,W),y:rand(0,H),z:rand(.3,1.8),a:rand(.25,.9)}))}
+function newGame(){score=0;lives=3;wave=1;elapsed=0;shots=[];enemyShots=[];particles=[];powerups=[];player={x:W/2,y:H-62,w:28,h:25,speed:265,inv:1.8,rapid:0,spread:0};makeWave();state='playing';overlay.style.display='none';syncUI()}
+function makeWave(){enemies=[];const rows=Math.min(4+Math.floor((wave-1)/2),6),cols=8;for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){enemies.push({x:72+c*48,y:75+r*37,homeX:72+c*48,homeY:75+r*37,w:25,h:21,row:r,col:c,hp:r===0?2:1,phase:rand(0,6.28),dive:false,dy:0,dx:0})}formationDir=1;formationStep=0;enemyFireClock=.9}
+function syncUI(){scoreEl.textContent=String(score).padStart(6,'0');livesEl.textContent=lives;bestEl.textContent=String(best).padStart(6,'0')}
+function addScore(n){score+=n;if(score>best){best=score;localStorage.setItem('starlineBest',best)}syncUI()}
+function burst(x,y,color,n=10){for(let i=0;i<n;i++){const a=rand(0,Math.PI*2),s=rand(35,170);particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.25,.7),max:.7,color,size:rand(1.5,3.8)})}}
+function shoot(){if(fireClock>0)return;fireClock=player.rapid>0?.105:.22;const offsets=player.spread>0?[-9,0,9]:[0];for(const dx of offsets)shots.push({x:player.x+dx,y:player.y-17,vy:-520,life:1.5})}
+function damagePlayer(){if(player.inv>0)return;lives--;player.inv=1.8;shake=9;burst(player.x,player.y,'#6ff7ff',24);syncUI();if(lives<=0){state='over';showOverlay('MISSION OVER','Final score: '+score+' · Wave '+wave,'Retry mission')}}
+function showOverlay(title,desc,button){overlay.innerHTML=`<div class="panel"><div class="eyebrow">STARLINE DEFENSE</div><h1>${title}</h1><p>${desc}</p><p><b>MOVE</b> ← → or A / D &nbsp; <b>FIRE</b> SPACE<br><b>PAUSE</b> P or ESC</p><button id="start">${button}</button><p class="small">Best score: ${String(best).padStart(6,'0')}</p></div>`;overlay.style.display='grid';document.querySelector('#start').addEventListener('click',newGame)}
+function pause(){if(state==='playing'){state='paused';showOverlay('PAUSED','Take a breather. Your formation is waiting.','Resume mission')}else if(state==='paused'){state='playing';overlay.style.display='none';last=performance.now()}}
+function update(dt){
+ elapsed+=dt;for(const s of stars){s.y+=s.z*38*dt;if(s.y>H){s.y=0;s.x=rand(0,W)}}
+ if(state!=='playing')return;
+ player.inv=Math.max(0,player.inv-dt);player.rapid=Math.max(0,player.rapid-dt);player.spread=Math.max(0,player.spread-dt);
+ const move=(keys.has('ArrowRight')||keys.has('d')||keys.has('D')?1:0)-(keys.has('ArrowLeft')||keys.has('a')||keys.has('A')?1:0);
+ player.x=clamp(player.x+move*player.speed*dt,22,W-22);
+ if(keys.has(' ')||keys.has('Spacebar'))shoot();fireClock=Math.max(0,fireClock-dt);
+ const alive=enemies.filter(e=>!e.dead),speed=24+wave*5;
+ let left=Math.min(...alive.map(e=>e.x)),right=Math.max(...alive.map(e=>e.x));
+ if(right>W-28&&formationDir>0||left<28&&formationDir<0){formationDir*=-1;formationStep+=1}
+ for(const e of alive){e.phase+=dt*2.1;if(!e.dive){e.x+=formationDir*speed*dt;e.y=e.homeY+Math.sin(e.phase)*3}else{e.x+=e.dx*dt;e.y+=e.dy*dt;if(e.y>H+30||e.x<-30||e.x>W+30){e.dead=true;e.dive=false;e.x=e.homeX;e.y=e.homeY}}}
+ if(alive.length&&Math.random()<dt*(.09+wave*.012)){const candidates=alive.filter(e=>!e.dive);if(candidates.length){const e=candidates[Math.floor(Math.random()*candidates.length)];e.dive=true;e.dx=(player.x-e.x)*.48+rand(-35,35);e.dy=115+wave*9}}
+ enemyFireClock-=dt;if(enemyFireClock<=0&&alive.length){enemyFireClock=Math.max(.28,1.15-wave*.055);const e=alive[Math.floor(Math.random()*alive.length)];enemyShots.push({x:e.x,y:e.y+12,vy:180+wave*12})}
+ for(const s of shots){s.y+=s.vy*dt;s.life-=dt;for(const e of alive){if(!e.dead&&Math.abs(s.x-e.x)<e.w*.58&&Math.abs(s.y-e.y)<e.h*.7){s.life=0;e.hp--;burst(s.x,s.y,'#7cfaff',3);if(e.hp<=0){e.dead=true;addScore((6-e.row)*30+50);burst(e.x,e.y,e.row===0?'#ff5caa':'#ffd66e',13);if(Math.random()<.075)powerups.push({x:e.x,y:e.y,vy:90,type:Math.random()<.5?'rapid':'spread'})}break}}}
+ shots=shots.filter(s=>s.life>0&&s.y>-20);
+ for(const s of enemyShots){s.y+=s.vy*dt;if(Math.abs(s.x-player.x)<14&&Math.abs(s.y-player.y)<15){s.y=H+50;damagePlayer()}}
+ enemyShots=enemyShots.filter(s=>s.y<H+20);
+ for(const p of powerups){p.y+=p.vy*dt;if(Math.abs(p.x-player.x)<20&&Math.abs(p.y-player.y)<20){p.y=H+99;if(p.type==='rapid')player.rapid=8;else player.spread=9;addScore(100);burst(p.x,p.y,'#9dffad',12)}}
+ powerups=powerups.filter(p=>p.y<H+20);
+ for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy*=.985;p.life-=dt}particles=particles.filter(p=>p.life>0);
+ enemies=enemies.filter(e=>!e.dead||e.dive);
+ if(!enemies.length){wave++;addScore(500+wave*100);makeWave();player.inv=1.4}
+}
+function ship(x,y){ctx.save();ctx.translate(x,y);ctx.fillStyle='#8dfaff';ctx.shadowColor='#4deeff';ctx.shadowBlur=14;ctx.beginPath();ctx.moveTo(0,-17);ctx.lineTo(13,10);ctx.lineTo(4,7);ctx.lineTo(0,12);ctx.lineTo(-4,7);ctx.lineTo(-13,10);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#ff6caf';ctx.fillRect(-2,-5,4,11);ctx.fillStyle='#fff';ctx.fillRect(-2,-13,4,6);ctx.restore()}
+function bug(e){ctx.save();ctx.translate(e.x,e.y);const colors=['#ff5caa','#ffbd63','#9a8bff','#64f0c0'];ctx.fillStyle=colors[e.row%4];ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=9;ctx.beginPath();ctx.moveTo(0,-11);ctx.lineTo(5,-5);ctx.lineTo(12,-8);ctx.lineTo(10,1);ctx.lineTo(5,8);ctx.lineTo(0,5);ctx.lineTo(-5,8);ctx.lineTo(-10,1);ctx.lineTo(-12,-8);ctx.lineTo(-5,-5);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#071023';ctx.fillRect(-6,-3,3,3);ctx.fillRect(3,-3,3,3);ctx.restore()}
+function draw(){
+ ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#020611';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.setTransform(scale*dpr,0,0,scale*dpr,offsetX,offsetY);
+ const grad=ctx.createRadialGradient(W/2,220,20,W/2,300,390);grad.addColorStop(0,'#101c3b');grad.addColorStop(1,'#020611');ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+ for(const s of stars){ctx.globalAlpha=s.a;ctx.fillStyle='#bcefff';ctx.fillRect(s.x,s.y,s.z*1.5,s.z*1.5)}ctx.globalAlpha=1;
+ ctx.strokeStyle='#153456';ctx.globalAlpha=.35;ctx.beginPath();ctx.moveTo(18,H-34);ctx.lineTo(W-18,H-34);ctx.stroke();ctx.globalAlpha=1;
+ for(const e of enemies)bug(e);
+ ctx.shadowBlur=12;ctx.shadowColor='#7dfaff';ctx.fillStyle='#a5ffff';for(const s of shots)ctx.fillRect(s.x-2,s.y-8,4,13);ctx.shadowBlur=0;
+ ctx.fillStyle='#ff6aab';for(const s of enemyShots){ctx.fillRect(s.x-2,s.y-5,4,10);ctx.fillRect(s.x-4,s.y-2,8,4)}
+ for(const p of powerups){ctx.fillStyle=p.type==='rapid'?'#ffe47a':'#9dffad';ctx.beginPath();ctx.arc(p.x,p.y,8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#071023';ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.fillText(p.type==='rapid'?'R':'S',p.x,p.y+3)}
+ for(const p of particles){ctx.globalAlpha=clamp(p.life/.7,0,1);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size)}ctx.globalAlpha=1;
+ if(player&&state!=='title'&&state!=='over'){if(player.inv<=0||Math.floor(elapsed*12)%2===0)ship(player.x,player.y);if(player.rapid>0||player.spread>0){ctx.fillStyle='#9dffad';ctx.font='10px monospace';ctx.textAlign='center';ctx.fillText(player.rapid>0?'RAPID FIRE':'SPREAD SHOT',player.x,player.y+27)}}
+ ctx.fillStyle='#7897b7';ctx.font='10px monospace';ctx.textAlign='left';ctx.fillText('WAVE '+String(wave).padStart(2,'0'),18,22);ctx.textAlign='right';ctx.fillText('NOVA SWARM // '+enemies.length, W-18,22);
+}
+function loop(t){const dt=Math.min((t-last)/1000||0,.033);last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+window.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight',' ','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();keys.add(e.key);if((e.key==='p'||e.key==='Escape')&&!e.repeat)pause();if(e.key==='Enter'&&(state==='title'||state==='over'))newGame()});
+window.addEventListener('keyup',e=>keys.delete(e.key));window.addEventListener('blur',()=>keys.clear());
+document.querySelector('#start').addEventListener('click',newGame);
+document.querySelectorAll('[data-key]').forEach(b=>{const k=b.dataset.key;const down=e=>{e.preventDefault();keys.add(k)},up=e=>{e.preventDefault();keys.delete(k)};b.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,up))});
+const fire=document.querySelector('#fire');fire.addEventListener('pointerdown',e=>{e.preventDefault();keys.add(' ')});['pointerup','pointercancel','pointerleave'].forEach(ev=>fire.addEventListener(ev,()=>keys.delete(' ')));
+makeStars();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Offline cache unavailable:', err)));
+}
+})();
+</script>
+</body></html>
